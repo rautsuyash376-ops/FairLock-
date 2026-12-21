@@ -107,7 +107,6 @@ Traditional freelance/P2P platforms charge 10%–20% platform fees and rely on c
 - `render.yaml` — One-click Render Blueprint (Node.js full-stack Web Service + Managed PostgreSQL).
 - `.env.example` — Environment variable template (zero secrets).
 - `README.md` — Developer & deployment setup guide.
-- `VIVA_GUIDE.md` — 15-point college demonstration handbook and 5-minute viva script.
 - `PROJECT_COMPLETE_DETAILS.md` — This complete reference file.
 
 ---

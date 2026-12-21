@@ -21,8 +21,7 @@ FairLock is a zero-fee, judge-free Web3 escrow application built on **Ethereum S
 │       ├── pages/                  # Landing, Deals, Create Deal, Deal Room, Blockchain Details
 │       └── components/             # Hamburger Navbar, AuthModal, TxStatusModal, ReceiptModal
 ├── server.ts                       # Unified production + dev full-stack entry point
-├── render.yaml                     # One-click Render Web Service + PostgreSQL blueprint
-└── VIVA_GUIDE.md                   # Complete 15-point college demonstration handbook
+└── render.yaml                     # One-click Render Web Service + PostgreSQL blueprint
 ```
 
 ---
@@ -71,5 +70,3 @@ npm install
 npm run dev
 ```
 The app runs on `http://localhost:3000`. When `DATABASE_URL` is not set, it automatically uses local SQLite (`backend/fairlock.db`).
-
-See **`VIVA_GUIDE.md`** for the full 15-point college demonstration guide.
