@@ -1,10 +1,14 @@
-import Database from 'better-sqlite3';
+import type Database from 'better-sqlite3';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { Pool, type PoolClient } from 'pg';
 
-const DATABASE_URL = process.env.DATABASE_URL?.trim() || '';
+const RAW_DATABASE_URL = (process.env.DATABASE_URL || '').trim().replace(/^['"]|['"]$/g, '');
+const IS_PLACEHOLDER_DB_URL =
+  !RAW_DATABASE_URL ||
+  RAW_DATABASE_URL.toUpperCase().includes('YOUR_POSTGRES_CONNECTION_STRING');
+const DATABASE_URL = IS_PLACEHOLDER_DB_URL ? '' : RAW_DATABASE_URL;
 export const isPostgres = Boolean(DATABASE_URL);
 
 let pgPool: Pool | null = null;
@@ -14,17 +18,23 @@ let sqliteDb: Database.Database | null = null;
 let sqliteTxQueue: Promise<void> = Promise.resolve();
 
 if (isPostgres) {
+  const isLocalPg =
+    DATABASE_URL.includes('localhost') || DATABASE_URL.includes('127.0.0.1');
   pgPool = new Pool({
     connectionString: DATABASE_URL,
     max: 10,
     idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 15_000,
     ssl:
-      process.env.DATABASE_SSL === 'false'
+      process.env.DATABASE_SSL === 'false' || isLocalPg
         ? false
         : { rejectUnauthorized: false },
   });
-} else {
+}
+
+async function ensureSqliteDb(): Promise<Database.Database> {
+  if (sqliteDb) return sqliteDb;
+  const { default: DatabaseCtor } = await import('better-sqlite3');
   const isVercel = Boolean(process.env.VERCEL);
   const rawPath =
     process.env.DATABASE_PATH?.trim() ||
@@ -35,15 +45,16 @@ if (isPostgres) {
     );
   }
   if (rawPath === ':memory:') {
-    sqliteDb = new Database(':memory:');
+    sqliteDb = new DatabaseCtor(':memory:');
   } else {
     const dbPath = path.resolve(process.cwd(), rawPath);
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-    sqliteDb = new Database(dbPath);
+    sqliteDb = new DatabaseCtor(dbPath);
     sqliteDb.pragma('journal_mode = WAL');
   }
   sqliteDb.pragma('foreign_keys = ON');
   sqliteDb.pragma('busy_timeout = 5000');
+  return sqliteDb;
 }
 
 export interface DbExecutor {
@@ -88,19 +99,22 @@ function makePgExecutor(runner: Pool | PoolClient): DbExecutor {
 
 const sqliteExecutor: DbExecutor = {
   async query<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
+    const db = await ensureSqliteDb();
     const adapted = adaptForSqlite(sql, params);
-    return sqliteDb!.prepare(adapted.sql).all(...adapted.params) as T[];
+    return db.prepare(adapted.sql).all(...adapted.params) as T[];
   },
   async queryOne<T = Record<string, unknown>>(
     sql: string,
     params: unknown[] = []
   ): Promise<T | null> {
+    const db = await ensureSqliteDb();
     const adapted = adaptForSqlite(sql, params);
-    return (sqliteDb!.prepare(adapted.sql).get(...adapted.params) as T) ?? null;
+    return (db.prepare(adapted.sql).get(...adapted.params) as T) ?? null;
   },
   async execute(sql: string, params: unknown[] = []): Promise<number> {
+    const db = await ensureSqliteDb();
     const adapted = adaptForSqlite(sql, params);
-    const info = sqliteDb!.prepare(adapted.sql).run(...adapted.params);
+    const info = db.prepare(adapted.sql).run(...adapted.params);
     return info.changes;
   },
 };
@@ -153,14 +167,15 @@ export async function withTransaction<T>(fn: (tx: DbExecutor) => Promise<T>): Pr
 
   await previous;
   try {
-    sqliteDb!.exec('BEGIN IMMEDIATE');
+    const db = await ensureSqliteDb();
+    db.exec('BEGIN IMMEDIATE');
     try {
       const result = await fn(sqliteExecutor);
-      sqliteDb!.exec('COMMIT');
+      db.exec('COMMIT');
       return result;
     } catch (err) {
       try {
-        sqliteDb!.exec('ROLLBACK');
+        db.exec('ROLLBACK');
       } catch {
         // Ignore if already rolled back
       }
@@ -275,15 +290,16 @@ async function initDatabase(): Promise<void> {
     for (const stmt of pgMigrations) {
       await execute(stmt);
     }
-  } else if (sqliteDb) {
-    const userCols = sqliteDb.prepare('PRAGMA table_info(users)').all() as Array<{
+  } else {
+    const db = await ensureSqliteDb();
+    const userCols = db.prepare('PRAGMA table_info(users)').all() as Array<{
       name: string;
       notnull: number;
     }>;
     const walletCol = userCols.find((c) => c.name === 'wallet_address');
     const hasUsername = userCols.some((c) => c.name === 'username');
     if ((walletCol && walletCol.notnull === 1) || !hasUsername) {
-      sqliteDb.exec(`
+      db.exec(`
         PRAGMA foreign_keys = OFF;
         BEGIN TRANSACTION;
         CREATE TABLE users_v2 (
@@ -304,14 +320,14 @@ async function initDatabase(): Promise<void> {
       `);
     }
 
-    const dealCols = sqliteDb.prepare('PRAGMA table_info(deals)').all() as Array<{
+    const dealCols = db.prepare('PRAGMA table_info(deals)').all() as Array<{
       name: string;
       notnull: number;
     }>;
     const txCreateCol = dealCols.find((c) => c.name === 'tx_hash_create');
     const hasSettlement = dealCols.some((c) => c.name === 'settlement_mode');
     if ((txCreateCol && txCreateCol.notnull === 1) || !hasSettlement) {
-      sqliteDb.exec(`
+      db.exec(`
         PRAGMA foreign_keys = OFF;
         BEGIN TRANSACTION;
         CREATE TABLE deals_v2 (
@@ -373,14 +389,26 @@ async function initDatabase(): Promise<void> {
       ];
       for (const [colName, colType] of newCols) {
         if (!existingNames.has(colName)) {
-          sqliteDb.exec(`ALTER TABLE deals ADD COLUMN ${colName} ${colType}`);
+          db.exec(`ALTER TABLE deals ADD COLUMN ${colName} ${colType}`);
         }
       }
     }
   }
 }
 
-export const dbReady = initDatabase().catch((err) => {
-  console.error('[FairLock DB] Initialization failed:', err);
-  throw err;
-});
+let initPromise: Promise<void> | null = null;
+
+export function ensureDbReady(): Promise<void> {
+  if (!initPromise) {
+    initPromise = initDatabase().catch((err) => {
+      initPromise = null;
+      console.error('[FairLock DB] Initialization failed:', err);
+      throw err;
+    });
+  }
+  return initPromise;
+}
+
+export const dbReady = ensureDbReady();
+// Prevent fatal unhandledRejection during serverless cold-start before a handler awaits it.
+dbReady.catch(() => {});
