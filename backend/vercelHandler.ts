@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
-import { createApiApp } from '../backend/app.ts';
-import { ensureDbReady } from '../backend/db.ts';
+import { createApiApp } from './app.ts';
+import { ensureDbReady } from './db.ts';
 
 const app = createApiApp();
 
