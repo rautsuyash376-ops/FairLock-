@@ -1,5 +1,7 @@
 # FairLock — Ethereum Double-Deposit ETH Escrow
 
+**Live App:** [https://fairlock-rouge.vercel.app](https://fairlock-rouge.vercel.app)
+
 FairLock is a zero-fee, judge-free Web3 escrow application built on **Ethereum Sepolia**. Both the client and worker lock refundable native ETH honesty deposits directly inside `FairLock.sol` via MetaMask—eliminating 20% platform fees and biased arbitrators.
 
 ## Project Structure (Clean 3-Layer Architecture)
