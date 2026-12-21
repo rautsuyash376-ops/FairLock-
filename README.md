@@ -31,13 +31,7 @@ FairLock is a zero-fee, judge-free Web3 escrow application built on **Ethereum S
 
 1. Get free **Sepolia test ETH** for your MetaMask deployer account from a Sepolia faucet (e.g. Google Cloud Web3 Faucet or Alchemy Sepolia Faucet).
 2. Create a free Etherscan API key at `https://etherscan.io/apis` (for contract source verification).
-3. Configure `/blockchain/.env` (never commit this file):
-   ```env
-   SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com
-   DEPLOYER_PRIVATE_KEY=0xYOUR_SEPOLIA_TESTNET_PRIVATE_KEY
-   ETHERSCAN_API_KEY=YOUR_ETHERSCAN_API_KEY
-   CHARITY_ADDRESS=0x71C7656EC7ab88b098defB751B7401B5f6d8976F
-   ```
+3. Create a local `/blockchain/.env` file (ignored by `.gitignore` — never commit it) and set `SEPOLIA_RPC_URL`, `DEPLOYER_PRIVATE_KEY`, `ETHERSCAN_API_KEY`, and `CHARITY_ADDRESS`.
 4. Compile, test, and deploy to Sepolia:
    ```bash
    cd blockchain

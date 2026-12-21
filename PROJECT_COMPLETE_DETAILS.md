@@ -195,13 +195,7 @@ Traditional freelance/P2P platforms charge 10%–20% platform fees and rely on c
 ### Step A: Deploy & Verify `FairLock.sol` on Ethereum Sepolia
 1. Fund two MetaMask accounts with free Sepolia ETH from a Sepolia faucet.
 2. Create a free Etherscan API key at `https://etherscan.io/apis`.
-3. Create `blockchain/.env` (never commit to git):
-   ```env
-   SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com
-   DEPLOYER_PRIVATE_KEY=0xYOUR_SEPOLIA_TESTNET_PRIVATE_KEY
-   ETHERSCAN_API_KEY=YOUR_ETHERSCAN_API_KEY
-   CHARITY_ADDRESS=0x71C7656EC7ab88b098defB751B7401B5f6d8976F
-   ```
+3. Create a local `blockchain/.env` file (ignored by `.gitignore` — never commit it) and set `SEPOLIA_RPC_URL`, `DEPLOYER_PRIVATE_KEY`, `ETHERSCAN_API_KEY`, and `CHARITY_ADDRESS`.
 4. Run:
    ```bash
    cd blockchain
