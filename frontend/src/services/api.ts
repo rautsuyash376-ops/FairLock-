@@ -33,9 +33,23 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers,
   });
 
-  const data = await res.json().catch(() => ({}));
+  const rawText = await res.text().catch(() => '');
+  let data: { error?: string } = {};
+  if (rawText) {
+    try {
+      data = JSON.parse(rawText) as { error?: string };
+    } catch {
+      // Non-JSON response (e.g., Vercel platform error page)
+    }
+  }
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    const snippet =
+      !data.error && rawText
+        ? rawText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140)
+        : '';
+    throw new Error(
+      data.error || (snippet ? `Request failed (${res.status}): ${snippet}` : `Request failed (${res.status})`)
+    );
   }
   return data as T;
 }
