@@ -1,0 +1,12 @@
+node_modules/
+blockchain/node_modules/
+blockchain/artifacts/
+blockchain/cache/
+backend/fairlock.db*
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
