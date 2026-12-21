@@ -25,7 +25,15 @@ if (isPostgres) {
         : { rejectUnauthorized: false },
   });
 } else {
-  const rawPath = process.env.DATABASE_PATH?.trim() || 'backend/fairlock.db';
+  const isVercel = Boolean(process.env.VERCEL);
+  const rawPath =
+    process.env.DATABASE_PATH?.trim() ||
+    (isVercel ? '/tmp/fairlock.db' : 'backend/fairlock.db');
+  if (isVercel) {
+    console.warn(
+      '[FairLock DB] DATABASE_URL is not set on Vercel; using temporary /tmp/fairlock.db. Set DATABASE_URL to PostgreSQL for persistent data.'
+    );
+  }
   if (rawPath === ':memory:') {
     sqliteDb = new Database(':memory:');
   } else {
