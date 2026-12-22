@@ -19,7 +19,7 @@ import { TxStatusModal } from '../components/TxStatusModal';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useUIMode } from '../context/UIModeContext';
-import { api } from '../services/api';
+import { api, ApiError } from '../services/api';
 import {
   adminVerifyDealOnChain,
   contractSupportsAdminVerify,
@@ -154,10 +154,14 @@ export function AdminPage() {
     } catch (syncErr) {
       setPendingSync({ dealId, txHash: txHashVerify });
       setTxModal((prev) => ({ ...prev, open: false }));
+      const isAuthError = syncErr instanceof ApiError && syncErr.status === 401 && syncErr.code === 'AUTH_REQUIRED';
+      const cleanMsg = (syncErr as Error).message.replace(/\.+$/, '');
       toast({
         variant: 'error',
         title: 'Tx Confirmed — Retry Sync Needed',
-        description: `${(syncErr as Error).message}. Click Retry Sync (no extra gas charged).`,
+        description: isAuthError
+          ? 'Your session expired before saving this verified transaction. Re-sign in with MetaMask, then click Retry Sync (no extra gas charged).'
+          : `${cleanMsg}. Click Retry Sync (no extra gas charged).`,
       });
     }
   }
