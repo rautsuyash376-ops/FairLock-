@@ -4,7 +4,14 @@ import fs from 'fs';
 import path from 'path';
 import { Pool, type PoolClient } from 'pg';
 
-const RAW_DATABASE_URL = (process.env.DATABASE_URL || '').trim().replace(/^['"]|['"]$/g, '');
+const RAW_DATABASE_URL = (
+  process.env.DATABASE_URL ||
+  process.env.POSTGRES_URL ||
+  process.env.NEON_DATABASE_URL ||
+  ''
+)
+  .trim()
+  .replace(/^['"]|['"]$/g, '');
 const IS_PLACEHOLDER_DB_URL =
   !RAW_DATABASE_URL ||
   RAW_DATABASE_URL.toUpperCase().includes('YOUR_POSTGRES_CONNECTION_STRING');
@@ -24,7 +31,7 @@ if (isPostgres) {
     connectionString: DATABASE_URL,
     max: 10,
     idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 15_000,
+    connectionTimeoutMillis: 20_000,
     ssl:
       process.env.DATABASE_SSL === 'false' || isLocalPg
         ? false

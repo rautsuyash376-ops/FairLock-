@@ -6,7 +6,7 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { Pool } from "pg";
-var RAW_DATABASE_URL = (process.env.DATABASE_URL || "").trim().replace(/^['"]|['"]$/g, "");
+var RAW_DATABASE_URL = (process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.NEON_DATABASE_URL || "").trim().replace(/^['"]|['"]$/g, "");
 var IS_PLACEHOLDER_DB_URL = !RAW_DATABASE_URL || RAW_DATABASE_URL.toUpperCase().includes("YOUR_POSTGRES_CONNECTION_STRING");
 var DATABASE_URL = IS_PLACEHOLDER_DB_URL ? "" : RAW_DATABASE_URL;
 var isPostgres = Boolean(DATABASE_URL);
@@ -19,7 +19,7 @@ if (isPostgres) {
     connectionString: DATABASE_URL,
     max: 10,
     idleTimeoutMillis: 3e4,
-    connectionTimeoutMillis: 15e3,
+    connectionTimeoutMillis: 2e4,
     ssl: process.env.DATABASE_SSL === "false" || isLocalPg ? false : { rejectUnauthorized: false }
   });
 }
@@ -370,7 +370,7 @@ async function ensureSessionSecret() {
   if (dbBackedSecret) return dbBackedSecret;
   if (!secretLoadPromise) {
     secretLoadPromise = (async () => {
-      await dbReady;
+      await ensureDbReady();
       const existing = await queryOne(
         "SELECT value FROM app_settings WHERE key = $1",
         [SESSION_SECRET_SETTING_KEY]
@@ -454,7 +454,7 @@ function mapUserRow(row) {
   };
 }
 async function resolveUserFromRequest(req) {
-  await dbReady;
+  await ensureDbReady();
   await ensureSessionSecret();
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
@@ -568,7 +568,7 @@ var persistedOverride = null;
 var overrideLoaded = false;
 async function hydrateContractConfigFromDb() {
   if (overrideLoaded) return;
-  await dbReady;
+  await ensureDbReady();
   const row = await queryOne(
     "SELECT value FROM app_settings WHERE key = $1",
     ["active_contract"]
@@ -1045,7 +1045,7 @@ function verifyPassword(password, storedHash) {
   return crypto3.timingSafeEqual(derived, storedBuf);
 }
 async function registerAccount(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const rawUsername = typeof req.body?.username === "string" ? req.body.username.trim() : "";
   const rawName = typeof req.body?.displayName === "string" ? req.body.displayName.trim() : "";
   const password = typeof req.body?.password === "string" ? req.body.password : "";
@@ -1090,7 +1090,7 @@ async function registerAccount(req, res) {
   res.status(201).json({ token, user: formatUser(created) });
 }
 async function loginAccount(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const rawUsername = typeof req.body?.username === "string" ? req.body.username.trim() : "";
   const password = typeof req.body?.password === "string" ? req.body.password : "";
   if (!rawUsername || !password) {
@@ -1110,7 +1110,7 @@ async function loginAccount(req, res) {
   res.json({ token, user: formatUser(row) });
 }
 async function requestAuthNonce(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const rawAddress = typeof req.query.address === "string" ? req.query.address.trim() : "";
   if (!ethers2.isAddress(rawAddress)) {
     res.status(400).json({ error: "Please provide a valid Ethereum wallet address." });
@@ -1178,7 +1178,7 @@ async function verifySignedNonce(rawAddress, nonce, signature) {
   return { checksumAddress, normalizedAddr };
 }
 async function verifyWalletSignature(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const rawAddress = typeof req.body?.walletAddress === "string" ? req.body.walletAddress.trim() : "";
   const nonce = typeof req.body?.nonce === "string" ? req.body.nonce.trim() : "";
   const signature = typeof req.body?.signature === "string" ? req.body.signature.trim() : "";
@@ -1225,7 +1225,7 @@ async function verifyWalletSignature(req, res) {
   res.json({ token, user: formatUser(userRow) });
 }
 async function linkWalletToAccount(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const currentUser = req.user;
   const rawAddress = typeof req.body?.walletAddress === "string" ? req.body.walletAddress.trim() : "";
   const nonce = typeof req.body?.nonce === "string" ? req.body.nonce.trim() : "";
@@ -1278,7 +1278,7 @@ async function getCurrentUser(req, res) {
   res.json({ user: req.user });
 }
 async function updateProfile(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user;
   const rawName = typeof req.body?.displayName === "string" ? req.body.displayName.trim() : "";
   const sanitized = rawName.replace(/[<>]/g, "").slice(0, 40);
@@ -1441,7 +1441,7 @@ async function formatDeal(deal, viewer, isAdminViewer = false) {
   };
 }
 async function listDeals(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const statusFilter = typeof req.query.status === "string" ? req.query.status.toUpperCase() : "";
   const filter = typeof req.query.filter === "string" ? req.query.filter.toLowerCase() : "";
   const mineOnly = req.query.mine === "true";
@@ -1482,7 +1482,7 @@ async function listDeals(req, res) {
   res.json({ deals });
 }
 async function getDealById(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const deal = await queryOne("SELECT * FROM deals WHERE id = $1", [req.params.id]);
   if (!deal) {
     res.status(404).json({ error: "Deal not found." });
@@ -1520,7 +1520,7 @@ async function getDealById(req, res) {
   });
 }
 async function createDeal(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user;
   const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
   const rawDescription = typeof req.body?.description === "string" ? req.body.description.trim() : "";
@@ -1693,7 +1693,7 @@ async function createDeal(req, res) {
   res.status(201).json({ deal: await formatDeal(created, user) });
 }
 async function cancelDeal(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user;
   const deal = await queryOne("SELECT * FROM deals WHERE id = $1", [req.params.id]);
   if (!deal) {
@@ -1790,7 +1790,7 @@ async function cancelDeal(req, res) {
   res.json({ deal: await formatDeal(updated, user) });
 }
 async function joinDeal(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user;
   const deal = await queryOne("SELECT * FROM deals WHERE id = $1", [req.params.id]);
   if (!deal) {
@@ -1899,7 +1899,7 @@ async function joinDeal(req, res) {
   res.json({ deal: await formatDeal(updated, user) });
 }
 async function submitWork(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user;
   const deal = await queryOne("SELECT * FROM deals WHERE id = $1", [req.params.id]);
   if (!deal) {
@@ -2016,7 +2016,7 @@ async function submitWork(req, res) {
   res.json({ deal: await formatDeal(updated, user) });
 }
 async function approveWork(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user;
   const deal = await queryOne("SELECT * FROM deals WHERE id = $1", [req.params.id]);
   if (!deal) {
@@ -2169,7 +2169,7 @@ async function approveWork(req, res) {
   res.json({ deal: await formatDeal(updated, user) });
 }
 async function triggerCharityTimeout(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user;
   const deal = await queryOne("SELECT * FROM deals WHERE id = $1", [req.params.id]);
   if (!deal) {
@@ -2262,7 +2262,7 @@ async function triggerCharityTimeout(req, res) {
   res.json({ deal: await formatDeal(updated, user) });
 }
 async function lockDeal(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user;
   const deal = await queryOne("SELECT * FROM deals WHERE id = $1", [req.params.id]);
   if (!deal) {
@@ -2308,7 +2308,7 @@ async function lockDeal(req, res) {
   res.json({ deal: await formatDeal(updated, user) });
 }
 async function adminVerifyDeal(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user;
   const deal = await queryOne("SELECT * FROM deals WHERE id = $1", [req.params.id]);
   if (!deal) {
@@ -2424,7 +2424,7 @@ async function adminVerifyDeal(req, res) {
   res.json({ deal: await formatDeal(updated, user) });
 }
 async function getDealMessages(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const deal = await queryOne("SELECT * FROM deals WHERE id = $1", [req.params.id]);
   if (!deal) {
     res.status(404).json({ error: "Deal not found." });
@@ -2445,7 +2445,7 @@ async function getDealMessages(req, res) {
   res.json({ messages });
 }
 async function postDealMessage(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user;
   const deal = await queryOne("SELECT * FROM deals WHERE id = $1", [req.params.id]);
   if (!deal) {
@@ -2504,7 +2504,7 @@ import { Router as Router3 } from "express";
 
 // backend/controllers/statsController.ts
 async function getBlockchainDetails(req, res) {
-  await dbReady;
+  await ensureDbReady();
   await hydrateContractConfigFromDb();
   const cfg = getBlockchainConfig();
   const userAddress = req.user?.walletAddress?.toLowerCase() || null;
@@ -2562,7 +2562,7 @@ async function getBlockchainDetails(req, res) {
   });
 }
 async function registerActiveContract(req, res) {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user;
   if (!user.hasWallet || !user.walletAddress) {
     res.status(400).json({
@@ -2585,7 +2585,7 @@ async function registerActiveContract(req, res) {
   }
 }
 async function getPublicSummary(_req, res) {
-  await dbReady;
+  await ensureDbReady();
   await hydrateContractConfigFromDb();
   const cfg = getBlockchainConfig();
   const rows = await query("SELECT status, amount_eth FROM deals");
@@ -2683,7 +2683,7 @@ function createApiApp() {
   app2.get(
     "/api/health",
     asyncHandler(async (_req, res) => {
-      await dbReady;
+      await ensureDbReady();
       const cfg = getBlockchainConfig();
       res.json({
         status: "ok",
@@ -2725,9 +2725,13 @@ async function handler(req, res) {
     const rawMsg = err instanceof Error ? err.message : String(err);
     const safeMsg = rawMsg.replace(/postgres(?:ql)?:\/\/\S+/gi, "[database-url]");
     console.error("[FairLock Vercel DB Error]", safeMsg);
-    res.status(500).json({
-      error: `Database initialization failed (${safeMsg}). Check DATABASE_URL in Vercel Settings.`
-    });
+    res.statusCode = 500;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.end(
+      JSON.stringify({
+        error: `Database initialization failed (${safeMsg}). Check DATABASE_URL in Vercel Settings.`
+      })
+    );
     return;
   }
   return new Promise((resolve) => {

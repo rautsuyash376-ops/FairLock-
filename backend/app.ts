@@ -1,5 +1,5 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { dbReady } from './db.ts';
+import { ensureDbReady } from './db.ts';
 import { asyncHandler } from './middleware/auth.ts';
 import { createRateLimiter } from './middleware/rateLimit.ts';
 import authRoutes from './routes/authRoutes.ts';
@@ -80,7 +80,7 @@ export function createApiApp(): express.Express {
   app.get(
     '/api/health',
     asyncHandler(async (_req, res) => {
-      await dbReady;
+      await ensureDbReady();
       const cfg = getBlockchainConfig();
       res.json({
         status: 'ok',

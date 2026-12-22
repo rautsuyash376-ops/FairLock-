@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { dbReady, execute, queryOne } from '../db.ts';
+import { ensureDbReady, execute, queryOne } from '../db.ts';
 
 export interface AuthUser {
   id: string;
@@ -49,7 +49,7 @@ export async function ensureSessionSecret(): Promise<string> {
 
   if (!secretLoadPromise) {
     secretLoadPromise = (async () => {
-      await dbReady;
+      await ensureDbReady();
       const existing = await queryOne<{ value: string }>(
         'SELECT value FROM app_settings WHERE key = $1',
         [SESSION_SECRET_SETTING_KEY]
@@ -158,7 +158,7 @@ function mapUserRow(row: UserRow): AuthUser {
 }
 
 async function resolveUserFromRequest(req: Request): Promise<AuthUser | null> {
-  await dbReady;
+  await ensureDbReady();
   await ensureSessionSecret();
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;

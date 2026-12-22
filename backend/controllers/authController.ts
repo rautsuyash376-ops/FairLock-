@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { ethers } from 'ethers';
 import type { Request, Response } from 'express';
-import { dbReady, execute, generateId, queryOne, withTransaction } from '../db.ts';
+import { ensureDbReady, execute, generateId, queryOne, withTransaction } from '../db.ts';
 import { createSessionToken, ensureSessionSecret, type AuthedRequest } from '../middleware/auth.ts';
 import { getBlockchainConfig } from '../services/blockchain.ts';
 
@@ -60,7 +60,7 @@ function verifyPassword(password: string, storedHash?: string | null): boolean {
  * Creates a real FairLock user account using username + password (no wallet required).
  */
 export async function registerAccount(req: Request, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
   const rawName = typeof req.body?.displayName === 'string' ? req.body.displayName.trim() : '';
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -117,7 +117,7 @@ export async function registerAccount(req: Request, res: Response): Promise<void
  * Authenticates an existing FairLock username + password account.
  */
 export async function loginAccount(req: Request, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
@@ -146,7 +146,7 @@ export async function loginAccount(req: Request, res: Response): Promise<void> {
  * Issues a domain-bound, chain-bound, single-use EIP-191 sign-in challenge (gas-free).
  */
 export async function requestAuthNonce(req: Request, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const rawAddress = typeof req.query.address === 'string' ? req.query.address.trim() : '';
 
   if (!ethers.isAddress(rawAddress)) {
@@ -239,7 +239,7 @@ async function verifySignedNonce(
  * Verifies the MetaMask EIP-191 signature and atomically consumes the single-use nonce.
  */
 export async function verifyWalletSignature(req: Request, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const rawAddress =
     typeof req.body?.walletAddress === 'string' ? req.body.walletAddress.trim() : '';
   const nonce = typeof req.body?.nonce === 'string' ? req.body.nonce.trim() : '';
@@ -301,7 +301,7 @@ export async function verifyWalletSignature(req: Request, res: Response): Promis
  * Lets an existing signed-in user without a wallet cryptographically link their MetaMask wallet.
  */
 export async function linkWalletToAccount(req: AuthedRequest, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const currentUser = req.user!;
   const rawAddress =
     typeof req.body?.walletAddress === 'string' ? req.body.walletAddress.trim() : '';
@@ -370,7 +370,7 @@ export async function getCurrentUser(req: AuthedRequest, res: Response): Promise
  * PATCH /api/auth/profile
  */
 export async function updateProfile(req: AuthedRequest, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user!;
   const rawName = typeof req.body?.displayName === 'string' ? req.body.displayName.trim() : '';
   const sanitized = rawName.replace(/[<>]/g, '').slice(0, 40);

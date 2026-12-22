@@ -1,6 +1,6 @@
 import { ethers } from 'ethers';
 import type { Response } from 'express';
-import { dbReady, execute, generateId, query, queryOne, withTransaction } from '../db.ts';
+import { ensureDbReady, execute, generateId, query, queryOne, withTransaction } from '../db.ts';
 import type { AuthUser, AuthedRequest } from '../middleware/auth.ts';
 import {
   getBlockchainConfig,
@@ -227,7 +227,7 @@ async function formatDeal(
  * GET /api/deals
  */
 export async function listDeals(req: AuthedRequest, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const statusFilter =
     typeof req.query.status === 'string' ? req.query.status.toUpperCase() : '';
   const filter = typeof req.query.filter === 'string' ? req.query.filter.toLowerCase() : '';
@@ -279,7 +279,7 @@ export async function listDeals(req: AuthedRequest, res: Response): Promise<void
  * GET /api/deals/:id
  */
 export async function getDealById(req: AuthedRequest, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const deal = await queryOne<DealRow>('SELECT * FROM deals WHERE id = $1', [req.params.id]);
   if (!deal) {
     res.status(404).json({ error: 'Deal not found.' });
@@ -336,7 +336,7 @@ export async function getDealById(req: AuthedRequest, res: Response): Promise<vo
  * - STANDARD: for accounts without a wallet (or users opting for Standard Account Escrow), persisted directly in DB with zero fake tx hashes.
  */
 export async function createDeal(req: AuthedRequest, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user!;
 
   const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
@@ -555,7 +555,7 @@ export async function createDeal(req: AuthedRequest, res: Response): Promise<voi
  * PATCH /api/deals/:id/cancel
  */
 export async function cancelDeal(req: AuthedRequest, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user!;
   const deal = await queryOne<DealRow>('SELECT * FROM deals WHERE id = $1', [req.params.id]);
 
@@ -675,7 +675,7 @@ export async function cancelDeal(req: AuthedRequest, res: Response): Promise<voi
  * PATCH /api/deals/:id/join
  */
 export async function joinDeal(req: AuthedRequest, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user!;
   const deal = await queryOne<DealRow>('SELECT * FROM deals WHERE id = $1', [req.params.id]);
 
@@ -808,7 +808,7 @@ export async function joinDeal(req: AuthedRequest, res: Response): Promise<void>
  * PATCH /api/deals/:id/submit
  */
 export async function submitWork(req: AuthedRequest, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user!;
   const deal = await queryOne<DealRow>('SELECT * FROM deals WHERE id = $1', [req.params.id]);
 
@@ -948,7 +948,7 @@ export async function submitWork(req: AuthedRequest, res: Response): Promise<voi
  * PATCH /api/deals/:id/approve
  */
 export async function approveWork(req: AuthedRequest, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user!;
   const deal = await queryOne<DealRow>('SELECT * FROM deals WHERE id = $1', [req.params.id]);
 
@@ -1141,7 +1141,7 @@ export async function approveWork(req: AuthedRequest, res: Response): Promise<vo
  * PATCH /api/deals/:id/charity
  */
 export async function triggerCharityTimeout(req: AuthedRequest, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user!;
   const deal = await queryOne<DealRow>('SELECT * FROM deals WHERE id = $1', [req.params.id]);
 
@@ -1260,7 +1260,7 @@ export async function triggerCharityTimeout(req: AuthedRequest, res: Response): 
  * so it enters the Admin Verification Queue. Allows locking by the creator or a second user.
  */
 export async function lockDeal(req: AuthedRequest, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user!;
   const deal = await queryOne<DealRow>('SELECT * FROM deals WHERE id = $1', [req.params.id]);
 
@@ -1317,7 +1317,7 @@ export async function lockDeal(req: AuthedRequest, res: Response): Promise<void>
  * and persists the verified contract address and transaction hash for Etherscan proof.
  */
 export async function adminVerifyDeal(req: AuthedRequest, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user!;
   const deal = await queryOne<DealRow>('SELECT * FROM deals WHERE id = $1', [req.params.id]);
 
@@ -1454,7 +1454,7 @@ export async function adminVerifyDeal(req: AuthedRequest, res: Response): Promis
  * GET /api/deals/:id/messages
  */
 export async function getDealMessages(req: AuthedRequest, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const deal = await queryOne<DealRow>('SELECT * FROM deals WHERE id = $1', [req.params.id]);
   if (!deal) {
     res.status(404).json({ error: 'Deal not found.' });
@@ -1480,7 +1480,7 @@ export async function getDealMessages(req: AuthedRequest, res: Response): Promis
  * POST /api/deals/:id/messages
  */
 export async function postDealMessage(req: AuthedRequest, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user!;
   const deal = await queryOne<DealRow>('SELECT * FROM deals WHERE id = $1', [req.params.id]);
   if (!deal) {

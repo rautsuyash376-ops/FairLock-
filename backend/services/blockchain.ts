@@ -1,7 +1,7 @@
 import { ethers } from 'ethers';
 import fs from 'fs';
 import path from 'path';
-import { dbReady, execute, queryOne } from '../db.ts';
+import { ensureDbReady, execute, queryOne } from '../db.ts';
 
 interface DeploymentFile {
   networkName: string;
@@ -60,7 +60,7 @@ let overrideLoaded = false;
 
 export async function hydrateContractConfigFromDb(): Promise<void> {
   if (overrideLoaded) return;
-  await dbReady;
+  await ensureDbReady();
   const row = await queryOne<{ value: string }>(
     'SELECT value FROM app_settings WHERE key = $1',
     ['active_contract']

@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { dbReady, query } from '../db.ts';
+import { ensureDbReady, query } from '../db.ts';
 import type { AuthedRequest } from '../middleware/auth.ts';
 import {
   getBlockchainConfig,
@@ -17,7 +17,7 @@ interface DealStatsRow {
  * GET /api/stats/blockchain
  */
 export async function getBlockchainDetails(req: AuthedRequest, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   await hydrateContractConfigFromDb();
   const cfg = getBlockchainConfig();
   const userAddress = req.user?.walletAddress?.toLowerCase() || null;
@@ -94,7 +94,7 @@ export async function getBlockchainDetails(req: AuthedRequest, res: Response): P
  * Restricted strictly to the contract's on-chain admin wallet.
  */
 export async function registerActiveContract(req: AuthedRequest, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   const user = req.user!;
   if (!user.hasWallet || !user.walletAddress) {
     res.status(400).json({
@@ -125,7 +125,7 @@ export async function registerActiveContract(req: AuthedRequest, res: Response):
  * GET /api/stats/summary
  */
 export async function getPublicSummary(_req: Request, res: Response): Promise<void> {
-  await dbReady;
+  await ensureDbReady();
   await hydrateContractConfigFromDb();
   const cfg = getBlockchainConfig();
   const rows = await query<DealStatsRow>('SELECT status, amount_eth FROM deals');
