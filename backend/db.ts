@@ -2,41 +2,66 @@ import type Database from 'better-sqlite3';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { Pool, type PoolClient } from 'pg';
+import pg, { type PoolClient } from 'pg';
 
-const RAW_DATABASE_URL = (
-  process.env.DATABASE_URL ||
-  process.env.POSTGRES_URL ||
-  process.env.NEON_DATABASE_URL ||
-  ''
-)
-  .trim()
-  .replace(/^['"]|['"]$/g, '');
-const IS_PLACEHOLDER_DB_URL =
-  !RAW_DATABASE_URL ||
-  RAW_DATABASE_URL.toUpperCase().includes('YOUR_POSTGRES_CONNECTION_STRING');
-const DATABASE_URL = IS_PLACEHOLDER_DB_URL ? '' : RAW_DATABASE_URL;
+const { Pool } = pg;
+
+function normalizePgUrl(raw: string): string {
+  const cleaned = raw.trim().replace(/^['"]|['"]$/g, '');
+  if (!cleaned || cleaned.toUpperCase().includes('YOUR_POSTGRES_CONNECTION_STRING')) {
+    return '';
+  }
+  return cleaned;
+}
+
+const DATABASE_URL =
+  normalizePgUrl(process.env.DATABASE_URL || '') ||
+  normalizePgUrl(process.env.POSTGRES_URL || '') ||
+  normalizePgUrl(process.env.POSTGRES_PRISMA_URL || '') ||
+  normalizePgUrl(process.env.NEON_DATABASE_URL || '') ||
+  normalizePgUrl(process.env.DATABASE_URL_UNPOOLED || '');
 export const isPostgres = Boolean(DATABASE_URL);
 
-let pgPool: Pool | null = null;
+let pgPool: pg.Pool | null = null;
 let sqliteDb: Database.Database | null = null;
 
 // Serializes async SQLite transactions so concurrent requests never hit nested BEGIN errors
 let sqliteTxQueue: Promise<void> = Promise.resolve();
 
+function getConnectionStringForPg(rawUrl: string): { connectionString: string; ssl: false | { rejectUnauthorized: boolean } } {
+  const isLocalPg = rawUrl.includes('localhost') || rawUrl.includes('127.0.0.1');
+  if (process.env.DATABASE_SSL === 'false' || isLocalPg) {
+    return { connectionString: rawUrl, ssl: false };
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    // Avoid pg-connection-string overriding our ssl config on sslmode=require/prefer/verify-ca
+    parsed.searchParams.delete('sslmode');
+    parsed.searchParams.delete('channel_binding');
+    return { connectionString: parsed.toString(), ssl: { rejectUnauthorized: false } };
+  } catch {
+    return { connectionString: rawUrl, ssl: { rejectUnauthorized: false } };
+  }
+}
+
+let pgPoolInitError: Error | null = null;
+
 if (isPostgres) {
-  const isLocalPg =
-    DATABASE_URL.includes('localhost') || DATABASE_URL.includes('127.0.0.1');
-  pgPool = new Pool({
-    connectionString: DATABASE_URL,
-    max: 10,
-    idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 20_000,
-    ssl:
-      process.env.DATABASE_SSL === 'false' || isLocalPg
-        ? false
-        : { rejectUnauthorized: false },
-  });
+  try {
+    const { connectionString, ssl } = getConnectionStringForPg(DATABASE_URL);
+    pgPool = new Pool({
+      connectionString,
+      max: 10,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 20_000,
+      ssl,
+    });
+    pgPool.on('error', (err) => {
+      console.error('[FairLock DB Pool Error]', err.message);
+    });
+  } catch (err) {
+    pgPoolInitError = err instanceof Error ? err : new Error(String(err));
+  }
 }
 
 async function ensureSqliteDb(): Promise<Database.Database> {
@@ -84,7 +109,7 @@ function adaptForSqlite(sql: string, params: unknown[]): { sql: string; params: 
   return { sql: adaptedSql, params: mappedParams };
 }
 
-function makePgExecutor(runner: Pool | PoolClient): DbExecutor {
+function makePgExecutor(runner: pg.Pool | PoolClient): DbExecutor {
   return {
     async query<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
       const result = await runner.query(sql, params);
@@ -406,6 +431,11 @@ async function initDatabase(): Promise<void> {
 let initPromise: Promise<void> | null = null;
 
 export function ensureDbReady(): Promise<void> {
+  if (pgPoolInitError) {
+    return Promise.reject(
+      new Error(`Invalid PostgreSQL connection string: ${pgPoolInitError.message}`)
+    );
+  }
   if (!initPromise) {
     initPromise = initDatabase().catch((err) => {
       initPromise = null;
@@ -416,6 +446,6 @@ export function ensureDbReady(): Promise<void> {
   return initPromise;
 }
 
-export const dbReady = ensureDbReady();
-// Prevent fatal unhandledRejection during serverless cold-start before a handler awaits it.
+// Keep export for compatibility without firing a DB connection at serverless module load time.
+export const dbReady: Promise<void> = Promise.resolve().then(() => ensureDbReady());
 dbReady.catch(() => {});

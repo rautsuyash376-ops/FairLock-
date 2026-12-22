@@ -22,8 +22,21 @@ export default async function handler(req: Request, res: Response) {
   }
 
   return new Promise<void>((resolve) => {
-    res.on('finish', resolve);
-    res.on('close', resolve);
-    app(req, res);
+    const done = () => resolve();
+    res.once('finish', done);
+    res.once('close', done);
+    try {
+      app(req, res);
+    } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      const safeMsg = rawMsg.replace(/postgres(?:ql)?:\/\/\S+/gi, '[database-url]');
+      console.error('[FairLock Vercel Handler Error]', safeMsg);
+      if (!res.headersSent) {
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ error: `Server handler error (${safeMsg}).` }));
+      }
+      resolve();
+    }
   });
 }

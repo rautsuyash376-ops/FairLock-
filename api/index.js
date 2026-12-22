@@ -5,23 +5,51 @@ import express from "express";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
-import { Pool } from "pg";
-var RAW_DATABASE_URL = (process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.NEON_DATABASE_URL || "").trim().replace(/^['"]|['"]$/g, "");
-var IS_PLACEHOLDER_DB_URL = !RAW_DATABASE_URL || RAW_DATABASE_URL.toUpperCase().includes("YOUR_POSTGRES_CONNECTION_STRING");
-var DATABASE_URL = IS_PLACEHOLDER_DB_URL ? "" : RAW_DATABASE_URL;
+import pg from "pg";
+var { Pool } = pg;
+function normalizePgUrl(raw) {
+  const cleaned = raw.trim().replace(/^['"]|['"]$/g, "");
+  if (!cleaned || cleaned.toUpperCase().includes("YOUR_POSTGRES_CONNECTION_STRING")) {
+    return "";
+  }
+  return cleaned;
+}
+var DATABASE_URL = normalizePgUrl(process.env.DATABASE_URL || "") || normalizePgUrl(process.env.POSTGRES_URL || "") || normalizePgUrl(process.env.POSTGRES_PRISMA_URL || "") || normalizePgUrl(process.env.NEON_DATABASE_URL || "") || normalizePgUrl(process.env.DATABASE_URL_UNPOOLED || "");
 var isPostgres = Boolean(DATABASE_URL);
 var pgPool = null;
 var sqliteDb = null;
 var sqliteTxQueue = Promise.resolve();
+function getConnectionStringForPg(rawUrl) {
+  const isLocalPg = rawUrl.includes("localhost") || rawUrl.includes("127.0.0.1");
+  if (process.env.DATABASE_SSL === "false" || isLocalPg) {
+    return { connectionString: rawUrl, ssl: false };
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    parsed.searchParams.delete("sslmode");
+    parsed.searchParams.delete("channel_binding");
+    return { connectionString: parsed.toString(), ssl: { rejectUnauthorized: false } };
+  } catch {
+    return { connectionString: rawUrl, ssl: { rejectUnauthorized: false } };
+  }
+}
+var pgPoolInitError = null;
 if (isPostgres) {
-  const isLocalPg = DATABASE_URL.includes("localhost") || DATABASE_URL.includes("127.0.0.1");
-  pgPool = new Pool({
-    connectionString: DATABASE_URL,
-    max: 10,
-    idleTimeoutMillis: 3e4,
-    connectionTimeoutMillis: 2e4,
-    ssl: process.env.DATABASE_SSL === "false" || isLocalPg ? false : { rejectUnauthorized: false }
-  });
+  try {
+    const { connectionString, ssl } = getConnectionStringForPg(DATABASE_URL);
+    pgPool = new Pool({
+      connectionString,
+      max: 10,
+      idleTimeoutMillis: 3e4,
+      connectionTimeoutMillis: 2e4,
+      ssl
+    });
+    pgPool.on("error", (err) => {
+      console.error("[FairLock DB Pool Error]", err.message);
+    });
+  } catch (err) {
+    pgPoolInitError = err instanceof Error ? err : new Error(String(err));
+  }
 }
 async function ensureSqliteDb() {
   if (sqliteDb) return sqliteDb;
@@ -338,6 +366,11 @@ async function initDatabase() {
 }
 var initPromise = null;
 function ensureDbReady() {
+  if (pgPoolInitError) {
+    return Promise.reject(
+      new Error(`Invalid PostgreSQL connection string: ${pgPoolInitError.message}`)
+    );
+  }
   if (!initPromise) {
     initPromise = initDatabase().catch((err) => {
       initPromise = null;
@@ -347,7 +380,7 @@ function ensureDbReady() {
   }
   return initPromise;
 }
-var dbReady = ensureDbReady();
+var dbReady = Promise.resolve().then(() => ensureDbReady());
 dbReady.catch(() => {
 });
 
@@ -2735,9 +2768,22 @@ async function handler(req, res) {
     return;
   }
   return new Promise((resolve) => {
-    res.on("finish", resolve);
-    res.on("close", resolve);
-    app(req, res);
+    const done = () => resolve();
+    res.once("finish", done);
+    res.once("close", done);
+    try {
+      app(req, res);
+    } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      const safeMsg = rawMsg.replace(/postgres(?:ql)?:\/\/\S+/gi, "[database-url]");
+      console.error("[FairLock Vercel Handler Error]", safeMsg);
+      if (!res.headersSent) {
+        res.statusCode = 500;
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(JSON.stringify({ error: `Server handler error (${safeMsg}).` }));
+      }
+      resolve();
+    }
   });
 }
 export {
