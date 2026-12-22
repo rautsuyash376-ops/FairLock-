@@ -108,15 +108,15 @@ export function AuthModal() {
 
   const isLinkingExistingAccount = Boolean(isAdminMode && user && !hasWallet);
 
-  async function handleWalletAuth() {
+  async function handleWalletAuth(forceDirectSignIn = false) {
     setError(null);
     try {
-      if (isLinkingExistingAccount) {
+      if (isLinkingExistingAccount && !forceDirectSignIn) {
         await linkMetaMaskWallet();
         toast({
           variant: 'success',
-          title: 'MetaMask Wallet Linked',
-          description: 'Your Admin account can now deploy and verify deals on Ethereum Sepolia.',
+          title: 'MetaMask Wallet Connected',
+          description: 'Your Admin wallet is verified on Ethereum Sepolia.',
         });
       } else {
         await connectAndSignIn();
@@ -325,25 +325,37 @@ export function AuthModal() {
 
               <div className="mt-3.5">
                 {isMetaMaskInstalled ? (
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={handleWalletAuth}
-                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
-                  >
-                    {isBusy ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Wallet className="h-4 w-4" />
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleWalletAuth(false)}
+                      className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
+                    >
+                      {isBusy ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Wallet className="h-4 w-4" />
+                      )}
+                      <span>
+                        {isBusy
+                          ? 'Waiting for MetaMask...'
+                          : isLinkingExistingAccount
+                            ? 'Link MetaMask Wallet'
+                            : 'Connect MetaMask Wallet'}
+                      </span>
+                    </button>
+                    {isLinkingExistingAccount && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleWalletAuth(true)}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+                      >
+                        Sign in directly with MetaMask (separate Admin account)
+                      </button>
                     )}
-                    <span>
-                      {isBusy
-                        ? 'Waiting for MetaMask...'
-                        : isLinkingExistingAccount
-                          ? 'Link MetaMask Wallet'
-                          : 'Connect MetaMask Wallet'}
-                    </span>
-                  </button>
+                  </div>
                 ) : (
                   <div className="space-y-2.5">
                     {isRunningInIframe() && (

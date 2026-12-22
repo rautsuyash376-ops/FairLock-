@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { ethers } from 'ethers';
 import type { Request, Response } from 'express';
 import { dbReady, execute, generateId, queryOne, withTransaction } from '../db.ts';
-import { createSessionToken, type AuthedRequest } from '../middleware/auth.ts';
+import { createSessionToken, ensureSessionSecret, type AuthedRequest } from '../middleware/auth.ts';
 import { getBlockchainConfig } from '../services/blockchain.ts';
 
 interface NonceRow {
@@ -107,6 +107,7 @@ export async function registerAccount(req: Request, res: Response): Promise<void
     [id]
   );
 
+  await ensureSessionSecret();
   const token = createSessionToken(created!.id, null);
   res.status(201).json({ token, user: formatUser(created!) });
 }
@@ -135,6 +136,7 @@ export async function loginAccount(req: Request, res: Response): Promise<void> {
     return;
   }
 
+  await ensureSessionSecret();
   const token = createSessionToken(row.id, row.wallet_address);
   res.json({ token, user: formatUser(row) });
 }
@@ -289,6 +291,7 @@ export async function verifyWalletSignature(req: Request, res: Response): Promis
     return;
   }
 
+  await ensureSessionSecret();
   const token = createSessionToken(userRow.id, userRow.wallet_address);
   res.json({ token, user: formatUser(userRow) });
 }
@@ -351,6 +354,7 @@ export async function linkWalletToAccount(req: AuthedRequest, res: Response): Pr
     return;
   }
 
+  await ensureSessionSecret();
   const token = createSessionToken(result.user.id, result.user.wallet_address);
   res.json({ token, user: formatUser(result.user) });
 }

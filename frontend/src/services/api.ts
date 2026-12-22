@@ -18,6 +18,18 @@ export function getAuthToken(): string | null {
   return authToken;
 }
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -34,10 +46,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   });
 
   const rawText = await res.text().catch(() => '');
-  let data: { error?: string } = {};
+  let data: { error?: string; code?: string } = {};
   if (rawText) {
     try {
-      data = JSON.parse(rawText) as { error?: string };
+      data = JSON.parse(rawText) as { error?: string; code?: string };
     } catch {
       // Non-JSON response (e.g., Vercel platform error page)
     }
@@ -47,8 +59,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       !data.error && rawText
         ? rawText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140)
         : '';
-    throw new Error(
-      data.error || (snippet ? `Request failed (${res.status}): ${snippet}` : `Request failed (${res.status})`)
+    throw new ApiError(
+      data.error || (snippet ? `Request failed (${res.status}): ${snippet}` : `Request failed (${res.status})`),
+      res.status,
+      data.code
     );
   }
   return data as T;

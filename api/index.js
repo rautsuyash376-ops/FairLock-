@@ -354,16 +354,59 @@ dbReady.catch(() => {
 // backend/middleware/auth.ts
 import crypto2 from "crypto";
 var EPHEMERAL_DEV_SECRET = crypto2.randomBytes(32).toString("hex");
-function getSessionSecret() {
-  const configured = process.env.SESSION_SECRET?.trim();
-  const isPlaceholder = !configured || configured.length < 32 || configured.toLowerCase().includes("replace-with");
-  if (!isPlaceholder) return configured;
-  if (process.env.NODE_ENV === "production") {
-    console.warn(
-      "[FairLock Security] Missing or weak session secret in production; using ephemeral random key."
-    );
+var SESSION_SECRET_SETTING_KEY = "session_secret";
+var dbBackedSecret = null;
+var secretLoadPromise = null;
+function readEnvSessionSecret() {
+  const configured = process.env.SESSION_SECRET?.trim().replace(/^['"]|['"]$/g, "");
+  if (!configured || configured.length < 32 || configured.toLowerCase().includes("replace-with")) {
+    return null;
   }
-  return EPHEMERAL_DEV_SECRET;
+  return configured;
+}
+async function ensureSessionSecret() {
+  const envSecret = readEnvSessionSecret();
+  if (envSecret) return envSecret;
+  if (dbBackedSecret) return dbBackedSecret;
+  if (!secretLoadPromise) {
+    secretLoadPromise = (async () => {
+      await dbReady;
+      const existing = await queryOne(
+        "SELECT value FROM app_settings WHERE key = $1",
+        [SESSION_SECRET_SETTING_KEY]
+      );
+      if (existing?.value && existing.value.length >= 32) {
+        dbBackedSecret = existing.value;
+        return dbBackedSecret;
+      }
+      const candidate = crypto2.randomBytes(32).toString("hex");
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      await execute(
+        `INSERT INTO app_settings (key, value, updated_at)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (key) DO NOTHING`,
+        [SESSION_SECRET_SETTING_KEY, candidate, nowIso]
+      );
+      const stored = await queryOne(
+        "SELECT value FROM app_settings WHERE key = $1",
+        [SESSION_SECRET_SETTING_KEY]
+      );
+      dbBackedSecret = stored?.value && stored.value.length >= 32 ? stored.value : candidate;
+      if (process.env.NODE_ENV === "production" || process.env.VERCEL) {
+        console.warn(
+          "[FairLock Security] SESSION_SECRET env var is missing or under 32 characters; using persistent database-stored random secret. Set SESSION_SECRET in Vercel for best practice."
+        );
+      }
+      return dbBackedSecret;
+    })().catch(() => {
+      secretLoadPromise = null;
+      return EPHEMERAL_DEV_SECRET;
+    });
+  }
+  return secretLoadPromise;
+}
+function getSessionSecret() {
+  return readEnvSessionSecret() || dbBackedSecret || EPHEMERAL_DEV_SECRET;
 }
 var TOKEN_TTL_MS = 1e3 * 60 * 60 * 24 * 7;
 function createSessionToken(userId, walletAddress) {
@@ -412,6 +455,7 @@ function mapUserRow(row) {
 }
 async function resolveUserFromRequest(req) {
   await dbReady;
+  await ensureSessionSecret();
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
   const token = authHeader.slice(7).trim();
@@ -439,7 +483,8 @@ var requireAuth = asyncHandler(async (req, res, next) => {
   const user = await resolveUserFromRequest(req);
   if (!user) {
     res.status(401).json({
-      error: "MetaMask sign-in required. Connect your wallet and sign the login message."
+      error: "MetaMask sign-in required. Connect your wallet and sign the login message.",
+      code: "AUTH_REQUIRED"
     });
     return;
   }
@@ -1040,6 +1085,7 @@ async function registerAccount(req, res) {
     "SELECT id, username, wallet_address, display_name, honest_deals_count, created_at FROM users WHERE id = $1",
     [id]
   );
+  await ensureSessionSecret();
   const token = createSessionToken(created.id, null);
   res.status(201).json({ token, user: formatUser(created) });
 }
@@ -1059,6 +1105,7 @@ async function loginAccount(req, res) {
     res.status(401).json({ error: "Invalid username or password." });
     return;
   }
+  await ensureSessionSecret();
   const token = createSessionToken(row.id, row.wallet_address);
   res.json({ token, user: formatUser(row) });
 }
@@ -1173,6 +1220,7 @@ async function verifyWalletSignature(req, res) {
     res.status(401).json({ error: "Sign-in challenge was already consumed. Please sign in again." });
     return;
   }
+  await ensureSessionSecret();
   const token = createSessionToken(userRow.id, userRow.wallet_address);
   res.json({ token, user: formatUser(userRow) });
 }
@@ -1222,6 +1270,7 @@ async function linkWalletToAccount(req, res) {
     res.status(result.status).json({ error: result.error });
     return;
   }
+  await ensureSessionSecret();
   const token = createSessionToken(result.user.id, result.user.wallet_address);
   res.json({ token, user: formatUser(result.user) });
 }

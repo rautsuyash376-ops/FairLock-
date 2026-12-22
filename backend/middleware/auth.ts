@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { dbReady, queryOne } from '../db.ts';
+import { dbReady, execute, queryOne } from '../db.ts';
 
 export interface AuthUser {
   id: string;
@@ -26,20 +26,71 @@ interface UserRow {
 }
 
 const EPHEMERAL_DEV_SECRET = crypto.randomBytes(32).toString('hex');
+const SESSION_SECRET_SETTING_KEY = 'session_secret';
+let dbBackedSecret: string | null = null;
+let secretLoadPromise: Promise<string> | null = null;
 
-function getSessionSecret(): string {
-  const configured = process.env.SESSION_SECRET?.trim();
-  const isPlaceholder =
+function readEnvSessionSecret(): string | null {
+  const configured = process.env.SESSION_SECRET?.trim().replace(/^['"]|['"]$/g, '');
+  if (
     !configured ||
     configured.length < 32 ||
-    configured.toLowerCase().includes('replace-with');
-  if (!isPlaceholder) return configured;
-  if (process.env.NODE_ENV === 'production') {
-    console.warn(
-      '[FairLock Security] Missing or weak session secret in production; using ephemeral random key.'
-    );
+    configured.toLowerCase().includes('replace-with')
+  ) {
+    return null;
   }
-  return EPHEMERAL_DEV_SECRET;
+  return configured;
+}
+
+export async function ensureSessionSecret(): Promise<string> {
+  const envSecret = readEnvSessionSecret();
+  if (envSecret) return envSecret;
+  if (dbBackedSecret) return dbBackedSecret;
+
+  if (!secretLoadPromise) {
+    secretLoadPromise = (async () => {
+      await dbReady;
+      const existing = await queryOne<{ value: string }>(
+        'SELECT value FROM app_settings WHERE key = $1',
+        [SESSION_SECRET_SETTING_KEY]
+      );
+      if (existing?.value && existing.value.length >= 32) {
+        dbBackedSecret = existing.value;
+        return dbBackedSecret;
+      }
+
+      const candidate = crypto.randomBytes(32).toString('hex');
+      const nowIso = new Date().toISOString();
+      await execute(
+        `INSERT INTO app_settings (key, value, updated_at)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (key) DO NOTHING`,
+        [SESSION_SECRET_SETTING_KEY, candidate, nowIso]
+      );
+
+      const stored = await queryOne<{ value: string }>(
+        'SELECT value FROM app_settings WHERE key = $1',
+        [SESSION_SECRET_SETTING_KEY]
+      );
+      dbBackedSecret = stored?.value && stored.value.length >= 32 ? stored.value : candidate;
+
+      if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
+        console.warn(
+          '[FairLock Security] SESSION_SECRET env var is missing or under 32 characters; using persistent database-stored random secret. Set SESSION_SECRET in Vercel for best practice.'
+        );
+      }
+      return dbBackedSecret;
+    })().catch(() => {
+      secretLoadPromise = null;
+      return EPHEMERAL_DEV_SECRET;
+    });
+  }
+
+  return secretLoadPromise;
+}
+
+function getSessionSecret(): string {
+  return readEnvSessionSecret() || dbBackedSecret || EPHEMERAL_DEV_SECRET;
 }
 
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
@@ -108,6 +159,7 @@ function mapUserRow(row: UserRow): AuthUser {
 
 async function resolveUserFromRequest(req: Request): Promise<AuthUser | null> {
   await dbReady;
+  await ensureSessionSecret();
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
   const token = authHeader.slice(7).trim();
@@ -146,6 +198,7 @@ export const requireAuth = asyncHandler(async (req, res, next) => {
   if (!user) {
     res.status(401).json({
       error: 'MetaMask sign-in required. Connect your wallet and sign the login message.',
+      code: 'AUTH_REQUIRED',
     });
     return;
   }

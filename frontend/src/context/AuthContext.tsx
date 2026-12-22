@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api, setAuthToken } from '../services/api';
+import { api, ApiError, setAuthToken } from '../services/api';
 import {
   connectMetaMaskAccount,
   getConnectedChainId,
@@ -280,11 +280,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const { nonce, message } = await api.getAuthNonce(address);
       const signature = await signLoginMessage(message, address);
 
-      const { token, user: updatedUser } = await api.linkWallet({
-        walletAddress: address,
-        nonce,
-        signature,
-      });
+      let token: string;
+      let updatedUser: User;
+      try {
+        const linked = await api.linkWallet({
+          walletAddress: address,
+          nonce,
+          signature,
+        });
+        token = linked.token;
+        updatedUser = linked.user;
+      } catch (linkErr) {
+        if (
+          linkErr instanceof ApiError &&
+          linkErr.status === 401 &&
+          linkErr.code === 'AUTH_REQUIRED'
+        ) {
+          // Existing session expired before linking ran (nonce is still unused);
+          // complete direct wallet sign-in with the fresh signature.
+          const verified = await api.verifyWalletSignature({
+            walletAddress: address,
+            nonce,
+            signature,
+          });
+          token = verified.token;
+          updatedUser = verified.user;
+        } else {
+          throw linkErr;
+        }
+      }
 
       setAuthToken(token);
       setUser(updatedUser);
